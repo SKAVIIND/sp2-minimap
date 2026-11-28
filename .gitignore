@@ -13,3 +13,10 @@ bin/
 
 # logs / temp
 *.log
+
+# reference code / local-only material
+merge/reference/
+FlightMap/
+
+# merged build output
+merge/build/

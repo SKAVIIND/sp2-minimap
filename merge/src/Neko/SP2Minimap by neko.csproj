@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>SP2Minimap</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <TargetFramework>net40</TargetFramework>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>14.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+    <CheckForOverflowUnderflow>False</CheckForOverflowUnderflow>
+  </PropertyGroup>
+  <PropertyGroup>
+    <RootNamespace />
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="SP2Minimap.E6B.1.png" />
+    <None Remove="SP2Minimap.E6B.2.png" />
+    <None Remove="SP2Minimap.E6B.3.png" />
+    <None Remove="SP2Minimap.E6B.4.png" />
+    <EmbeddedResource Include="SP2Minimap.E6B.1.png" LogicalName="SP2Minimap.E6B.1.png" />
+    <EmbeddedResource Include="SP2Minimap.E6B.2.png" LogicalName="SP2Minimap.E6B.2.png" />
+    <EmbeddedResource Include="SP2Minimap.E6B.3.png" LogicalName="SP2Minimap.E6B.3.png" />
+    <EmbeddedResource Include="SP2Minimap.E6B.4.png" LogicalName="SP2Minimap.E6B.4.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Game" />
+    <Reference Include="0Harmony" />
+    <Reference Include="UnityEngine.CoreModule" />
+    <Reference Include="BepInEx" />
+    <Reference Include="FishNet.Runtime" />
+    <Reference Include="System.Core" />
+    <Reference Include="UnityEngine.TerrainModule" />
+    <Reference Include="UnityEngine.IMGUIModule" />
+    <Reference Include="Unity.InputSystem" />
+    <Reference Include="UnityEngine.PhysicsModule" />
+    <Reference Include="UnityEngine.TextRenderingModule" />
+    <Reference Include="UnityEngine.ImageConversionModule" />
+    <Reference Include="UnityEngine.InputLegacyModule" />
+  </ItemGroup>
+</Project>
