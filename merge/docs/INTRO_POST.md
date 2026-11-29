@@ -1,7 +1,7 @@
 # SP2 Minimap：把小地图、航线、航图和自动驾驶塞进《SimplePlanes 2》
 
 > 从一张实时小地图，发展成一套完整的航图 / 航线 / VNAV / 自动驾驶系统。  
-> 当前构建：2026-11-28。
+> 当前构建：2026-11-29。
 
 初版文章：  
 https://blog.saraconik.dpdns.org/post/4/sp2-minimap-plugin
@@ -86,6 +86,7 @@ https://blog.saraconik.dpdns.org/post/4/sp2-minimap-plugin
 - `DIST` 实际距离 / `EVEN` 等距；
 - 显示速度、高度、编号；
 - 用 AP 实际 VNAV 目标高度线连接；
+- 降落点显示橙色下滑道参考线，延伸至 VNAV 顶部/左边界，并带航点高度对齐刻度；
 - 滚轮左右移动；
 - 上下拖改高度（旋钮方向：向下增加、向上降低）；
 - 左右拖改速度（向右增加）；

@@ -2177,6 +2177,14 @@ public partial class MinimapGui : MonoBehaviour
 				{
 					return;
 				}
+				bool shiftDown = current.shift || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+				bool ctrlDown = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+				if (shiftDown && !ctrlDown && TryInsertPermanentRefAtScreen(mousePosition))
+				{
+					Plugin.BlockMouseInputUntil = Time.unscaledTime + 0.2f;
+					current.Use();
+					return;
+				}
 				Waypoint waypointAtScreen = GetWaypointAtScreen(mousePosition);
 				Waypoint dirHandle = (waypointAtScreen == null) ? GetLandingHandleAtScreen(mousePosition) : null;
 				if (dirHandle != null)
@@ -2380,6 +2388,14 @@ public partial class MinimapGui : MonoBehaviour
 		}
 		else if ((int)current.type == 0 && current.button == 0 && _rect.Contains(mousePosition))
 		{
+			bool shiftDown = current.shift || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+			bool ctrlDown = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+			if (shiftDown && !ctrlDown && TryInsertPermanentRefAtScreen(mousePosition))
+			{
+				Plugin.BlockMouseInputUntil = Time.unscaledTime + 0.2f;
+				current.Use();
+				return;
+			}
 			Waypoint waypointAtScreen = GetWaypointAtScreen(mousePosition);
 			if (waypointAtScreen != null)
 			{
@@ -2438,6 +2454,57 @@ public partial class MinimapGui : MonoBehaviour
 		}
 	}
 
+	private Dictionary<int, Vector2> ComputeWaypointMarkerOffsets(MinimapRenderer renderer)
+	{
+		Dictionary<int, Vector2> offsets = new Dictionary<int, Vector2>();
+		if ((Object)(object)renderer == (Object)null)
+		{
+			return offsets;
+		}
+		Dictionary<string, List<Waypoint>> groups = new Dictionary<string, List<Waypoint>>();
+		foreach (Waypoint waypoint in renderer.Waypoints)
+		{
+			if (waypoint == null || !waypoint.IsPermRef())
+			{
+				continue;
+			}
+			string key = (waypoint.PermGroup ?? "") + "\u001f" + (waypoint.PermCode ?? "") + "\u001f" + (waypoint.PermTma ?? "");
+			if (!groups.TryGetValue(key, out List<Waypoint> list))
+			{
+				list = new List<Waypoint>();
+				groups[key] = list;
+			}
+			list.Add(waypoint);
+		}
+		foreach (List<Waypoint> list in groups.Values)
+		{
+			if (list.Count <= 1)
+			{
+				continue;
+			}
+			Waypoint first = list[0];
+			Vector2 firstMap = WorldToMap(first.WorldPos, renderer.CurrentCenter, Plugin.CfgRangeM.Value, renderer.CurrentHeading);
+			float baseX = _rect.x + _rect.width * 0.5f + firstMap.x;
+			float navScale = Mathf.Clamp(_rect.width / 1200f, 0.8f, 1.6f) * Plugin.CfgWaypointIconScale.Value;
+			float step = 18f * 2.5f * navScale * 0.5f + 14f * Plugin.CfgWaypointIconScale.Value * 0.5f + 3f;
+			float total = step * (float)(list.Count - 1);
+			float dir = 1f;
+			if (baseX + total > _rect.xMax - 8f)
+			{
+				dir = -1f;
+			}
+			if (baseX + dir * total < _rect.x + 8f)
+			{
+				dir = 1f;
+			}
+			for (int i = 1; i < list.Count; i++)
+			{
+				offsets[list[i].Id] = new Vector2(dir * step * (float)i, 0f);
+			}
+		}
+		return offsets;
+	}
+
 	private Waypoint GetWaypointAtScreen(Vector2 mp)
 	{
 		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
@@ -2455,9 +2522,18 @@ public partial class MinimapGui : MonoBehaviour
 		{
 			return null;
 		}
+		Dictionary<int, Vector2> offsets = ComputeWaypointMarkerOffsets(renderer);
 		foreach (Waypoint waypoint in renderer.Waypoints)
 		{
+			if (waypoint == null)
+			{
+				continue;
+			}
 			Vector2 val = WorldToMap(waypoint.WorldPos, renderer.CurrentCenter, Plugin.CfgRangeM.Value, renderer.CurrentHeading);
+			if (offsets.TryGetValue(waypoint.Id, out Vector2 offset))
+			{
+				val += offset;
+			}
 			float num = _rect.x + _rect.width * 0.5f + val.x;
 			float num2 = _rect.y + _rect.height * 0.5f + val.y;
 			float num3 = num - mp.x;
@@ -2765,23 +2841,9 @@ public partial class MinimapGui : MonoBehaviour
 		bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
 		bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
 		// Shift+左键：靠近永久点时接永久点引用；Ctrl+Shift 强制自定义。
-		if (shift && !ctrl && !Plugin.PlacementMode)
+		if (shift && !ctrl && !Plugin.PlacementMode && TryInsertPermanentRefAtScreen(screenPos))
 		{
-			List<NavPointData> candidates = GetNavPointCandidatesAtScreen(screenPos, 14f);
-			if (candidates.Count > 0)
-			{
-				NavPointData nearest = candidates[0];
-				List<NavPointData> sameCode = candidates.Where((NavPointData c) => c.code == nearest.code).ToList();
-				if (sameCode.Count > 1)
-				{
-					OpenNavConflict(sameCode, "route-insert", screenPos);
-				}
-				else
-				{
-					InsertPermanentRef(nearest, anchor);
-				}
-				return;
-			}
+			return;
 		}
 		if (anchor != null)
 		{
@@ -3077,6 +3139,7 @@ public partial class MinimapGui : MonoBehaviour
 		_wpStyle.normal.textColor = ColWp;
 		Waypoint activeWaypoint = r.GetActiveWaypoint();
 		float num = 14f * Plugin.CfgWaypointIconScale.Value;
+		Dictionary<int, Vector2> markerOffsets = ComputeWaypointMarkerOffsets(r);
 		if (Plugin.CfgShowRouteLine.Value)
 		{
 			DrawCurveRoute(r, range);
@@ -3100,6 +3163,11 @@ public partial class MinimapGui : MonoBehaviour
 			Vector2 val2 = WorldToMap(waypoint.WorldPos, center, range, heading);
 			float num2 = _rect.x + _rect.width * 0.5f + val2.x;
 			float num3 = _rect.y + _rect.height * 0.5f + val2.y;
+			if (markerOffsets.TryGetValue(waypoint.Id, out Vector2 markerOffset))
+			{
+				num2 += markerOffset.x;
+				num3 += markerOffset.y;
+			}
 			if (!(num2 < _rect.x) && !(num2 > _rect.xMax) && !(num3 < _rect.y) && !(num3 > _rect.yMax))
 			{
 				bool flag = _draggingWaypoint == waypoint;

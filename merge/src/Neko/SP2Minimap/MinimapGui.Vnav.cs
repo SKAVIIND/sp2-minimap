@@ -150,6 +150,7 @@ public partial class MinimapGui : MonoBehaviour
 			alts.Add(_vnavVisible[i].Altitude);
 		}
 		List<Vector2> profile = BuildVnavProfile(renderer, xs, alts, shown);
+		List<List<KeyValuePair<int, float>>> guides = new List<List<KeyValuePair<int, float>>>();
 		float altMin = float.MaxValue;
 		float altMax = float.MinValue;
 		for (int i = 0; i < alts.Count; i++)
@@ -161,6 +162,23 @@ public partial class MinimapGui : MonoBehaviour
 		{
 			altMin = Mathf.Min(altMin, profile[i].y);
 			altMax = Mathf.Max(altMax, profile[i].y);
+		}
+		for (int i = 0; i < shown; i++)
+		{
+			if (!_vnavVisible[i].IsLanding)
+			{
+				continue;
+			}
+			List<KeyValuePair<int, float>> guide = BuildVnavGlideAlts(renderer, i);
+			if (guide.Count > 1)
+			{
+				guides.Add(guide);
+				for (int g = 0; g < guide.Count; g++)
+				{
+					altMin = Mathf.Min(altMin, guide[g].Value);
+					altMax = Mathf.Max(altMax, guide[g].Value);
+				}
+			}
 		}
 		if (altMax - altMin < 200f)
 		{
@@ -191,6 +209,12 @@ public partial class MinimapGui : MonoBehaviour
 			Vector2 b = new Vector2(profile[i + 1].x, AltToY(profile[i + 1].y));
 			DrawVnavLine(plot, a, b, new Color(0f, 0f, 0f, 0.65f), 3.5f);
 			DrawVnavLine(plot, a, b, new Color(0.3f, 0.9f, 1f, 1f), 1.8f);
+		}
+
+		for (int i = 0; i < guides.Count; i++)
+		{
+			int landingIdx = guides[i][0].Key;
+			DrawVnavGlideGuide(plot, xs, guides[i], altMin, altMax, _vnavVisible[landingIdx].GlideAngleDeg);
 		}
 
 		float slotWidth = plot.width / (float)VnavSlots;
@@ -261,6 +285,101 @@ public partial class MinimapGui : MonoBehaviour
 			GUI.Label(new Rect(labelX, labelY, labelW, 12f), spd, _vnavLabel());
 			GUI.Label(new Rect(labelX, labelY + 11f, labelW, 12f), alt, _vnavLabel());
 			GUI.Label(new Rect(labelX, labelY + 22f, labelW, 12f), "#" + idx, _vnavSmall());
+		}
+	}
+
+	private List<KeyValuePair<int, float>> BuildVnavGlideAlts(MinimapRenderer renderer, int landingIndex)
+	{
+		List<KeyValuePair<int, float>> list = new List<KeyValuePair<int, float>>();
+		Waypoint landing = _vnavVisible[landingIndex];
+		Vector3 dir = renderer.LandingDirection(landing);
+		dir.y = 0f;
+		if (dir.sqrMagnitude < 0.0001f)
+		{
+			return list;
+		}
+		dir.Normalize();
+		Vector3 thr = landing.WorldPos;
+		thr.y = 0f;
+		float tan = Mathf.Tan(Mathf.Clamp(landing.GlideAngleDeg, 0.5f, 10f) * ((float)Math.PI / 180f));
+		list.Add(new KeyValuePair<int, float>(landingIndex, landing.Altitude));
+		for (int i = landingIndex - 1; i >= 0; i--)
+		{
+			Vector3 p = _vnavVisible[i].WorldPos;
+			p.y = 0f;
+			float along = Vector3.Dot(thr - p, dir);
+			if (along <= 1f)
+			{
+				continue;
+			}
+			float alt = landing.Altitude + tan * along;
+			list.Add(new KeyValuePair<int, float>(i, alt));
+		}
+		return list;
+	}
+
+	private void DrawVnavGlideGuide(Rect plot, float[] xs, List<KeyValuePair<int, float>> guide, float altMin, float altMax, float glideAngle)
+	{
+		if (guide.Count < 2)
+		{
+			return;
+		}
+		List<Vector2> pts = new List<Vector2>();
+		for (int i = 0; i < guide.Count; i++)
+		{
+			float alt = guide[i].Value;
+			float y = plot.yMax - (alt - altMin) / Mathf.Max(1f, altMax - altMin) * plot.height;
+			pts.Add(new Vector2(xs[guide[i].Key], y));
+		}
+		Vector2 last = pts[pts.Count - 1];
+		Vector2 prev = pts[pts.Count - 2];
+		float dx = last.x - prev.x;
+		float dy = last.y - prev.y;
+		if (Mathf.Abs(dx) + Mathf.Abs(dy) > 0.1f)
+		{
+			float tTop = ((dy < -0.001f) ? ((plot.y - last.y) / dy) : float.MaxValue);
+			float tLeft = ((dx < -0.001f) ? ((plot.x - last.x) / dx) : float.MaxValue);
+			float t = Mathf.Min(tTop, tLeft);
+			if (t > 0f && t < 1000f)
+			{
+				Vector2 end = last + new Vector2(dx, dy) * t;
+				end.x = Mathf.Clamp(end.x, plot.x, plot.xMax);
+				end.y = Mathf.Clamp(end.y, plot.y, plot.yMax);
+				pts.Add(end);
+			}
+		}
+		Color guideColor = new Color(1f, 0.62f, 0.18f, 0.92f);
+		for (int i = 0; i < pts.Count - 1; i++)
+		{
+			DrawVnavDashedLine(plot, pts[i], pts[i + 1], guideColor, 1.4f, 6f, 4f);
+		}
+		for (int i = 1; i < guide.Count; i++)
+		{
+			Vector2 tick = pts[i];
+			DrawVnavLine(plot, new Vector2(tick.x - 3f, tick.y), new Vector2(tick.x + 3f, tick.y), guideColor, 1.8f);
+		}
+		Vector2 labelAt = pts[pts.Count - 1];
+		Rect labelRect = new Rect(Mathf.Clamp(labelAt.x + 3f, plot.x + 1f, Mathf.Max(plot.x + 1f, plot.xMax - 54f)), Mathf.Clamp(labelAt.y - 14f, plot.y + 1f, Mathf.Max(plot.y + 1f, plot.yMax - 14f)), 54f, 14f);
+		GUIStyle gsStyle = new GUIStyle(_vnavSmall());
+		gsStyle.normal.textColor = guideColor;
+		GUI.Label(labelRect, "GS " + glideAngle.ToString("F1") + "°", gsStyle);
+	}
+
+	private static void DrawVnavDashedLine(Rect clip, Vector2 a, Vector2 b, Color color, float width, float dash, float gap)
+	{
+		Vector2 d = b - a;
+		float len = d.magnitude;
+		if (len < 0.01f)
+		{
+			return;
+		}
+		Vector2 n = d / len;
+		float t = 0f;
+		while (t < len)
+		{
+			float e = Mathf.Min(len, t + dash);
+			DrawVnavLine(clip, a + n * t, a + n * e, color, width);
+			t = e + gap;
 		}
 	}
 

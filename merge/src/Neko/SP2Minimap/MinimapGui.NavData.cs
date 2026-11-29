@@ -876,6 +876,30 @@ public partial class MinimapGui
 		return "KJFK";
 	}
 
+	private bool TryInsertPermanentRefAtScreen(Vector2 screenPos)
+	{
+		if (Plugin.PlacementMode)
+		{
+			return false;
+		}
+		List<NavPointData> candidates = GetNavPointCandidatesAtScreen(screenPos, 14f);
+		if (candidates.Count == 0)
+		{
+			return false;
+		}
+		NavPointData nearest = candidates[0];
+		List<NavPointData> sameCode = candidates.Where((NavPointData c) => c.code == nearest.code).ToList();
+		if (sameCode.Count > 1)
+		{
+			OpenNavConflict(sameCode, "route-insert", screenPos);
+		}
+		else
+		{
+			InsertPermanentRef(nearest, _selectedWaypoint);
+		}
+		return true;
+	}
+
 	private void InsertPermanentRef(NavPointData point, Waypoint anchor)
 	{
 		MinimapRenderer renderer = Plugin.Renderer;
