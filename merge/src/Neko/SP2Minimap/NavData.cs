@@ -201,6 +201,8 @@ public class RouteEntryData
 
 	public bool hasDir;
 
+	public bool dirOwned;
+
 	public float dirX;
 
 	public float dirZ;

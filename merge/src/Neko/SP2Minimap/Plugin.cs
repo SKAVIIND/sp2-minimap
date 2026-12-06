@@ -117,6 +117,8 @@ public class Plugin : BaseUnityPlugin
 
 	public static ConfigEntry<float> CfgFullscreenMargin;
 
+	public static ConfigEntry<bool> CfgFullscreenFollow;
+
 	public static ConfigEntry<float> CfgMiniScrollStep;
 
 	public const float ResetRangeM = 500f;
@@ -552,6 +554,7 @@ public class Plugin : BaseUnityPlugin
 		CfgOffsetY = Cfg.Bind<float>("Layout", "OffsetY", 20f, "");
 		CfgSizePx = Cfg.Bind<float>("Layout", "SizePx", 256f, new ConfigDescription("", (AcceptableValueBase)(object)new AcceptableValueRange<float>(64f, 1024f), Array.Empty<object>()));
 		CfgFullscreenMargin = Cfg.Bind<float>("Layout", "FullscreenMargin", 40f, "");
+		CfgFullscreenFollow = Cfg.Bind<bool>("Layout", "FullscreenFollow", true, "Fullscreen map follows the aircraft; false = free map for fine editing");
 		CfgRangeM = Cfg.Bind<float>("Layout", "RangeM", 500f, new ConfigDescription("Zoom range (1m ~ 500km)", (AcceptableValueBase)(object)new AcceptableValueRange<float>(1f, 500000f), Array.Empty<object>()));
 		CfgIconScale = Cfg.Bind<float>("Layout", "IconScale", 1f, new ConfigDescription("", (AcceptableValueBase)(object)new AcceptableValueRange<float>(0.3f, 3f), Array.Empty<object>()));
 		CfgMiniScrollStep = Cfg.Bind<float>("Layout", "MiniScrollStep", 1.15f, "");

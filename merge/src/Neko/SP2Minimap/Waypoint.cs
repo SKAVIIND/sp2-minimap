@@ -34,6 +34,8 @@ public class Waypoint
 
 	public bool HasDir;
 
+	public bool DirRouteOwned;
+
 	// 手动转弯半径（米）；RadiusManual=false 时始终使用最小转弯半径。
 	public float TurnRadiusM;
 

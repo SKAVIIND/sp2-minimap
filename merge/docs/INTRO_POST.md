@@ -38,6 +38,8 @@ https://blog.saraconik.dpdns.org/post/4/sp2-minimap-plugin
 
 - 实时正交俯视小地图；
 - `Backspace` 全屏地图；
+- 全屏顶部 `FOLLOW / FREE`：FREE 模式地图不随飞机移动，方便飞行中精调航线；
+- 降落方向手柄超出地图时贴边显示，仍可拖拽；
 - 缩放、平移、航向朝上 / 正北朝上；
 - 图层开关：
   - 航点

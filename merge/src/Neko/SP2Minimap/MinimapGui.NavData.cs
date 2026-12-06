@@ -430,9 +430,11 @@ public partial class MinimapGui
 					float dirX = _rect.x + _rect.width * 0.5f + vector3.x;
 					float dirY = _rect.y + _rect.height * 0.5f + vector3.y;
 					Vector2 vector4 = new Vector2(num2, num3);
-					Vector2 vector5 = new Vector2(dirX, dirY);
-					if (_rect.Contains(vector4) && _rect.Contains(vector5))
+					Vector2 rawDir = new Vector2(dirX, dirY);
+					if (_rect.Contains(vector4))
 					{
+						bool clipped = !_rect.Contains(rawDir);
+						Vector2 vector5 = ClampHandlePoint(vector4, rawDir);
 						Color dirCol = new Color(0.45f, 1f, 0.55f, 0.95f);
 						DrawSolidLine(vector4, vector5, new Color(0f, 0f, 0f, 0.55f), 4.5f);
 						DrawSolidLine(vector4, vector5, dirCol, 2f);
@@ -451,6 +453,10 @@ public partial class MinimapGui
 						GUI.DrawTexture(new Rect(vector5.x - 10f, vector5.y - 10f, 20f, 20f), (Texture)(object)_dotTex);
 						GUI.color = dirCol;
 						GUI.DrawTexture(new Rect(vector5.x - 7f, vector5.y - 7f, 14f, 14f), (Texture)(object)_dotTex);
+						if (clipped)
+						{
+							FrameRect(new Rect(vector5.x - 8f, vector5.y - 8f, 16f, 16f), dirCol, 1.5f);
+						}
 						GUI.color = oldGui2;
 					}
 				}
@@ -598,14 +604,17 @@ public partial class MinimapGui
 			{
 				Vector2 mouseMap = mp;
 				Vector3 mouseWorld = ScreenToWorldXZ(mouseMap, renderer);
-				Vector3 flat = mouseWorld - new Vector3(_dragNavDir.dirX, 0f, _dragNavDir.dirZ);
+				Vector3 flat = mouseWorld - new Vector3(_dragNavDir.x, 0f, _dragNavDir.z);
 				flat.y = 0f;
-				if (flat.sqrMagnitude > 0.01f)
+				if (flat.sqrMagnitude > 0.01f && !float.IsNaN(flat.x) && !float.IsNaN(flat.z) && !float.IsInfinity(flat.x) && !float.IsInfinity(flat.z))
 				{
 					float len = Mathf.Clamp(Mathf.Sqrt((_dragNavDir.dirX - _dragNavDir.x) * (_dragNavDir.dirX - _dragNavDir.x) + (_dragNavDir.dirZ - _dragNavDir.z) * (_dragNavDir.dirZ - _dragNavDir.z)), 300f, 2000f);
-					flat.Normalize();
-					_dragNavDir.dirX = _dragNavDir.x + flat.x * len;
-					_dragNavDir.dirZ = _dragNavDir.z + flat.z * len;
+					if (!float.IsNaN(len) && !float.IsInfinity(len))
+					{
+						flat.Normalize();
+						_dragNavDir.dirX = _dragNavDir.x + flat.x * len;
+						_dragNavDir.dirZ = _dragNavDir.z + flat.z * len;
+					}
 				}
 			}
 			RunwayData runwayData = _dragNavDir.runways.FirstOrDefault();
@@ -768,11 +777,14 @@ public partial class MinimapGui
 					continue;
 				}
 				Vector3 world = new Vector3(point.dirX, point.elevation, point.dirZ) - floatingOriginOffset;
+				Vector3 pointWorld = new Vector3(point.x, point.elevation, point.z) - floatingOriginOffset;
 				Vector2 vector = WorldToScreen(world, renderer, Plugin.CfgRangeM.Value);
-				if (!_rect.Contains(vector))
+				Vector2 thr = WorldToScreen(pointWorld, renderer, Plugin.CfgRangeM.Value);
+				if (!_rect.Contains(thr))
 				{
 					continue;
 				}
+				vector = ClampHandlePoint(thr, vector);
 				float num3 = vector.x - mp.x;
 				float num4 = vector.y - mp.y;
 				if (num3 * num3 + num4 * num4 <= 484f)
@@ -2105,6 +2117,7 @@ public partial class MinimapGui
 		waypoint.GlideAngleDeg = entry.glideAngle;
 		waypoint.GlideLengthM = entry.glideLength;
 		waypoint.HasDir = entry.hasDir;
+		waypoint.DirRouteOwned = entry.dirOwned;
 		waypoint.Enabled = true;
 		if (entry.kind == "permanent")
 		{
@@ -2127,8 +2140,16 @@ public partial class MinimapGui
 					waypoint.GlobalPos = new Vector3(navPointData.x, navPointData.elevation + floatingOriginOffset.y, navPointData.z);
 					waypoint.GlideAngleDeg = navPointData.glideAngle;
 					waypoint.GlideLengthM = navPointData.glideLength;
-					waypoint.HasDir = navPointData.hasDir;
-					waypoint.DirPos = new Vector3(navPointData.dirX - floatingOriginOffset.x, navPointData.elevation, navPointData.dirZ - floatingOriginOffset.z);
+					if (entry.dirOwned && entry.hasDir)
+					{
+						waypoint.HasDir = true;
+						waypoint.DirPos = new Vector3(entry.dirX - floatingOriginOffset.x, navPointData.elevation, entry.dirZ - floatingOriginOffset.z);
+					}
+					else
+					{
+						waypoint.HasDir = navPointData.hasDir;
+						waypoint.DirPos = new Vector3(navPointData.dirX - floatingOriginOffset.x, navPointData.elevation, navPointData.dirZ - floatingOriginOffset.z);
+					}
 					waypoint.Label = (string.IsNullOrEmpty(navPointData.name) ? (navPointData.parent + " RWY" + navPointData.designator) : navPointData.name);
 				}
 				else if (entry.hasDir)
@@ -2527,6 +2548,7 @@ public partial class MinimapGui
 			routeEntryData.glideAngle = waypoint.GlideAngleDeg;
 			routeEntryData.glideLength = waypoint.GlideLengthM;
 			routeEntryData.hasDir = waypoint.HasDir;
+			routeEntryData.dirOwned = waypoint.DirRouteOwned;
 			routeEntryData.dirX = waypoint.DirPos.x + floatingOriginOffset.x;
 			routeEntryData.dirZ = waypoint.DirPos.z + floatingOriginOffset.z;
 			if (waypoint.IsPermRef())
@@ -2575,6 +2597,7 @@ public partial class MinimapGui
 			waypoint.GlideAngleDeg = entry.glideAngle;
 			waypoint.GlideLengthM = entry.glideLength;
 			waypoint.HasDir = entry.hasDir;
+			waypoint.DirRouteOwned = entry.dirOwned;
 			waypoint.Enabled = true;
 			if (entry.kind == "permanent")
 			{
@@ -2597,14 +2620,19 @@ public partial class MinimapGui
 						waypoint.GlobalPos = new Vector3(navPointData.x, navPointData.elevation + floatingOriginOffset.y, navPointData.z);
 						waypoint.GlideAngleDeg = navPointData.glideAngle;
 						waypoint.GlideLengthM = navPointData.glideLength;
-						waypoint.HasDir = navPointData.hasDir;
-						if (!entry.hasDir)
+						if (entry.dirOwned && entry.hasDir)
 						{
+							waypoint.HasDir = true;
+							waypoint.DirPos = new Vector3(entry.dirX - floatingOriginOffset.x, navPointData.elevation, entry.dirZ - floatingOriginOffset.z);
+						}
+						else
+						{
+							waypoint.HasDir = navPointData.hasDir;
 							waypoint.DirPos = new Vector3(navPointData.dirX - floatingOriginOffset.x, navPointData.elevation, navPointData.dirZ - floatingOriginOffset.z);
 						}
 						waypoint.Label = (string.IsNullOrEmpty(navPointData.name) ? (navPointData.parent + " RWY" + navPointData.designator) : navPointData.name);
 					}
-					if (entry.hasDir)
+					if (entry.hasDir && !navPointData.IsLandingPoint())
 					{
 						waypoint.DirPos = new Vector3(entry.dirX - floatingOriginOffset.x, entry.altitude + floatingOriginOffset.y, entry.dirZ - floatingOriginOffset.z);
 					}
@@ -2895,6 +2923,7 @@ public partial class MinimapGui
 				glideAngle = waypoint.glideAngle,
 				glideLength = waypoint.glideLength,
 				hasDir = waypoint.hasDir,
+				dirOwned = waypoint.dirOwned,
 				dirX = waypoint.dirX,
 				dirZ = waypoint.dirZ
 			});

@@ -113,6 +113,8 @@ public partial class MinimapGui : MonoBehaviour
 
 	private float _arcLogAt;
 
+	private float _dirLogAt;
+
 	private bool _legendOpen = true;
 
 	private Rect _legendRect;
@@ -511,6 +513,7 @@ public partial class MinimapGui : MonoBehaviour
 		{
 			DrawSettingsOverlay();
 		}
+		DrawActiveLandingHandle(Plugin.Renderer);
 		try
 		{
 			Plugin.TextInputFocused = GUIUtility.keyboardControl != 0;
@@ -1427,7 +1430,13 @@ public partial class MinimapGui : MonoBehaviour
 		}
 		if (BtnW("RECENTER", 70f) && (Object)(object)renderer != (Object)null)
 		{
-			renderer.MapPanOffset = Vector3.zero;
+			renderer.RecenterMap();
+		}
+		if (BtnW(Plugin.CfgFullscreenFollow.Value ? "FOLLOW" : "FREE", 74f, !Plugin.CfgFullscreenFollow.Value) && (Object)(object)renderer != (Object)null)
+		{
+			Plugin.CfgFullscreenFollow.Value = !Plugin.CfgFullscreenFollow.Value;
+			renderer.SetMapFollow(Plugin.CfgFullscreenFollow.Value);
+			Plugin.BlockMouseInputUntil = Time.unscaledTime + 0.15f;
 		}
 		if (BtnW("CLEAR ROUTE", 90f) && (Object)(object)renderer != (Object)null)
 		{
@@ -2190,6 +2199,7 @@ public partial class MinimapGui : MonoBehaviour
 				if (dirHandle != null)
 				{
 					_draggingLandingDir = dirHandle;
+					dirHandle.DirRouteOwned = true;
 					_lastWpMousePos = mousePosition;
 					Plugin.BlockMouseInputUntil = Time.unscaledTime + 0.2f;
 					current.Use();
@@ -2238,11 +2248,14 @@ public partial class MinimapGui : MonoBehaviour
 					Vector3 mouseWorld = ScreenToWorldXZ(mouseMap, renderer);
 					Vector3 flat = mouseWorld - _draggingLandingDir.WorldPos;
 					flat.y = 0f;
-					if (flat.sqrMagnitude > 0.01f)
+					if (flat.sqrMagnitude > 0.01f && !float.IsNaN(flat.x) && !float.IsNaN(flat.z) && !float.IsInfinity(flat.x) && !float.IsInfinity(flat.z))
 					{
 						float len = Mathf.Clamp((_draggingLandingDir.DirPos - _draggingLandingDir.WorldPos).magnitude, 100f, 2000f);
-						flat.Normalize();
-						_draggingLandingDir.DirPos = new Vector3(_draggingLandingDir.WorldPos.x + flat.x * len, _draggingLandingDir.WorldPos.y, _draggingLandingDir.WorldPos.z + flat.z * len);
+						if (!float.IsNaN(len) && !float.IsInfinity(len))
+						{
+							flat.Normalize();
+							_draggingLandingDir.DirPos = new Vector3(_draggingLandingDir.WorldPos.x + flat.x * len, _draggingLandingDir.WorldPos.y, _draggingLandingDir.WorldPos.z + flat.z * len);
+						}
 					}
 				}
 				_lastWpMousePos = mousePosition;
@@ -2505,6 +2518,55 @@ public partial class MinimapGui : MonoBehaviour
 		return offsets;
 	}
 
+	private void DrawActiveLandingHandle(MinimapRenderer renderer)
+	{
+		if ((int)Event.current.type != 7 || (Object)(object)renderer == (Object)null)
+		{
+			return;
+		}
+		if (_draggingLandingDir != null && _draggingLandingDir.IsLanding && _draggingLandingDir.HasDir)
+		{
+			DrawLandingHandleOverlay(renderer, _draggingLandingDir.WorldPos, _draggingLandingDir.DirPos);
+		}
+		else if (_dragNavDir != null && _dragNavDir.hasDir)
+		{
+			Vector3 offset = renderer.GetFloatingOriginOffset();
+			Vector3 thr = new Vector3(_dragNavDir.x - offset.x, _dragNavDir.elevation, _dragNavDir.z - offset.z);
+			Vector3 handle = new Vector3(_dragNavDir.dirX - offset.x, _dragNavDir.elevation, _dragNavDir.dirZ - offset.z);
+			DrawLandingHandleOverlay(renderer, thr, handle);
+		}
+	}
+
+	private void DrawLandingHandleOverlay(MinimapRenderer renderer, Vector3 thresholdWorld, Vector3 handleWorld)
+	{
+		float range = Plugin.CfgRangeM.Value;
+		Vector2 b = WorldToScreen(thresholdWorld, renderer, range);
+		if (!_rect.Contains(b))
+		{
+			return;
+		}
+		Vector2 raw = WorldToScreen(handleWorld, renderer, range);
+		Vector2 h = ClampHandlePoint(b, raw);
+		if (Time.unscaledTime >= _dirLogAt)
+		{
+			_dirLogAt = Time.unscaledTime + 2f;
+			Plugin.Log.LogInfo((object)("[DIR] drag full=" + Plugin.IsFullscreen + " rect=" + _rect + " thr=" + b + " raw=" + raw + " draw=" + h + " rawIn=" + _rect.Contains(raw)));
+		}
+		Color arrowCol = new Color(0.45f, 1f, 0.55f, 1f);
+		DrawSolidLine(b, h, new Color(0f, 0f, 0f, 0.6f), 5f);
+		DrawSolidLine(b, h, arrowCol, 2.4f);
+		Color old = GUI.color;
+		GUI.color = new Color(0f, 0f, 0f, 0.85f);
+		GUI.DrawTexture(new Rect(h.x - 9f, h.y - 9f, 18f, 18f), (Texture)(object)_dotTex);
+		GUI.color = arrowCol;
+		GUI.DrawTexture(new Rect(h.x - 6f, h.y - 6f, 12f, 12f), (Texture)(object)_dotTex);
+		if (!_rect.Contains(raw))
+		{
+			FrameRect(new Rect(h.x - 9f, h.y - 9f, 18f, 18f), arrowCol, 1.5f);
+		}
+		GUI.color = old;
+	}
+
 	private Waypoint GetWaypointAtScreen(Vector2 mp)
 	{
 		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
@@ -2563,10 +2625,12 @@ public partial class MinimapGui : MonoBehaviour
 				continue;
 			}
 			Vector2 val = WorldToScreen(wp.DirPos, renderer, Plugin.CfgRangeM.Value);
-			if (!_rect.Contains(val))
+			Vector2 thr = WorldToScreen(wp.WorldPos, renderer, Plugin.CfgRangeM.Value);
+			if (!_rect.Contains(thr))
 			{
 				continue;
 			}
+			val = ClampHandlePoint(thr, val);
 			float dx = val.x - mp.x;
 			float dy = val.y - mp.y;
 			if (dx * dx + dy * dy < 144f)
@@ -2928,6 +2992,76 @@ public partial class MinimapGui : MonoBehaviour
 		return new Vector2(_rect.center.x + vector.x, _rect.center.y + vector.y);
 	}
 
+	private Vector2 ClampMapRay(Vector2 origin, Vector2 target, float margin)
+	{
+		float topExtra = (Plugin.IsFullscreen ? 40f : 0f);
+		Rect rect = new Rect(_rect.x + margin, _rect.y + margin + topExtra, Mathf.Max(0f, _rect.width - margin * 2f), Mathf.Max(0f, _rect.height - margin * 2f - topExtra));
+		if (!rect.Contains(origin))
+		{
+			if (_rect.Contains(origin))
+			{
+				return new Vector2(Mathf.Clamp(target.x, rect.x, rect.xMax), Mathf.Clamp(target.y, rect.y, rect.yMax));
+			}
+			return target;
+		}
+		if (rect.Contains(target))
+		{
+			return target;
+		}
+		Vector2 vector = target - origin;
+		float num = 1f;
+		if (vector.x > 0.0001f)
+		{
+			num = Mathf.Min(num, (rect.xMax - origin.x) / vector.x);
+		}
+		else if (vector.x < -0.0001f)
+		{
+			num = Mathf.Min(num, (rect.x - origin.x) / vector.x);
+		}
+		if (vector.y > 0.0001f)
+		{
+			num = Mathf.Min(num, (rect.yMax - origin.y) / vector.y);
+		}
+		else if (vector.y < -0.0001f)
+		{
+			num = Mathf.Min(num, (rect.y - origin.y) / vector.y);
+		}
+		num = Mathf.Clamp01(num);
+		return origin + vector * num;
+	}
+
+	private Vector2 ClampHandlePoint(Vector2 origin, Vector2 target)
+	{
+		if (float.IsNaN(origin.x) || float.IsNaN(origin.y) || float.IsInfinity(origin.x) || float.IsInfinity(origin.y))
+		{
+			return _rect.center;
+		}
+		if (float.IsNaN(target.x) || float.IsNaN(target.y) || float.IsInfinity(target.x) || float.IsInfinity(target.y))
+		{
+			target = origin;
+		}
+		float margin = 10f;
+		float topExtra = (Plugin.IsFullscreen ? 40f : 0f);
+		float minX = _rect.x + margin;
+		float maxX = _rect.xMax - margin;
+		float minY = _rect.y + margin + topExtra;
+		float maxY = _rect.yMax - margin;
+		Vector2 p = ClampMapRay(origin, target, margin);
+		Vector2 d = p - origin;
+		if (d.magnitude < 22f)
+		{
+			d = target - origin;
+			if (d.sqrMagnitude < 0.0001f)
+			{
+				d = Vector2.up;
+			}
+			p = origin + d.normalized * 22f;
+		}
+		p.x = Mathf.Clamp(p.x, minX, maxX);
+		p.y = Mathf.Clamp(p.y, minY, maxY);
+		return p;
+	}
+
 	private void DrawOrbit(Vector3 center, float radius, MinimapRenderer r, float range, Color color)
 	{
 		int num = 48;
@@ -3283,7 +3417,7 @@ public partial class MinimapGui : MonoBehaviour
 		for (int i = 0; i < r.Waypoints.Count; i++)
 		{
 			Waypoint wp = r.Waypoints[i];
-			if (wp == null || !wp.IsLanding || !wp.Enabled)
+			if (wp == null || !wp.IsLanding)
 			{
 				continue;
 			}
@@ -3322,15 +3456,11 @@ public partial class MinimapGui : MonoBehaviour
 			if (wp.HasDir)
 			{
 				Vector2 hRaw = WorldToScreen(wp.DirPos, r, range);
-				if (_rect.Contains(b) && _rect.Contains(hRaw))
+				if (_rect.Contains(b))
 				{
-					float handleDist = (wp.DirPos - wp.WorldPos).magnitude;
-					handleDist = Mathf.Clamp(handleDist, 100f, 2000f);
-					Vector2 hArrow = WorldToScreen(wp.WorldPos + dir * handleDist, r, range);
-					if ((hRaw - hArrow).sqrMagnitude > 4f)
-					{
-						DrawSolidLine(hRaw, b, new Color(1f, 1f, 1f, 0.35f), 1.2f);
-					}
+					Vector2 hDraw = ClampHandlePoint(b, hRaw);
+					bool clipped = !_rect.Contains(hRaw);
+					Vector2 hArrow = hDraw;
 					Color arrowCol = new Color(0.45f, 1f, 0.55f, 1f);
 					DrawSolidLine(b, hArrow, new Color(0f, 0f, 0f, 0.55f), 4.5f);
 					DrawSolidLine(b, hArrow, arrowCol, 2.2f);
@@ -3349,9 +3479,13 @@ public partial class MinimapGui : MonoBehaviour
 					}
 					Color oldGui = GUI.color;
 					GUI.color = new Color(0f, 0f, 0f, 0.8f);
-					GUI.DrawTexture(new Rect(hRaw.x - 8f, hRaw.y - 8f, 16f, 16f), (Texture)(object)_dotTex);
+					GUI.DrawTexture(new Rect(hDraw.x - 8f, hDraw.y - 8f, 16f, 16f), (Texture)(object)_dotTex);
 					GUI.color = arrowCol;
-					GUI.DrawTexture(new Rect(hRaw.x - 5.5f, hRaw.y - 5.5f, 11f, 11f), (Texture)(object)_dotTex);
+					GUI.DrawTexture(new Rect(hDraw.x - 5.5f, hDraw.y - 5.5f, 11f, 11f), (Texture)(object)_dotTex);
+					if (clipped)
+					{
+						FrameRect(new Rect(hDraw.x - 8f, hDraw.y - 8f, 16f, 16f), arrowCol, 1.5f);
+					}
 					GUI.color = oldGui;
 				}
 			}

@@ -16,6 +16,33 @@ public class MinimapRenderer : MonoBehaviour
 {
 	public Vector3 MapPanOffset = Vector3.zero;
 
+	private Vector3 _freeCenter;
+
+	private bool _lastFollow = true;
+
+	public void SetMapFollow(bool follow)
+	{
+		if (!follow)
+		{
+			_freeCenter = CurrentCenter;
+			MapPanOffset = Vector3.zero;
+		}
+		else
+		{
+			MapPanOffset = Vector3.zero;
+		}
+		_lastFollow = follow;
+	}
+
+	public void RecenterMap()
+	{
+		MapPanOffset = Vector3.zero;
+		if (!_lastFollow)
+		{
+			_freeCenter = AircraftPosition;
+		}
+	}
+
 	public float DebugHeadingErrDeg;
 
 	public float DebugAltErrM;
@@ -810,11 +837,36 @@ public class MinimapRenderer : MonoBehaviour
 		}
 		AircraftPosition = GetAircraftPosition();
 		RefreshPermanentRefs();
+		bool follow = !Plugin.IsFullscreen || Plugin.CfgFullscreenFollow.Value;
+		if (follow != _lastFollow)
+		{
+			if (!follow)
+			{
+				_freeCenter = AircraftPosition + MapPanOffset;
+				MapPanOffset = Vector3.zero;
+			}
+			else
+			{
+				MapPanOffset = Vector3.zero;
+			}
+			_lastFollow = follow;
+		}
 		if (!Plugin.IsFullscreen)
 		{
 			MapPanOffset = Vector3.zero;
 		}
-		CurrentCenter = AircraftPosition + MapPanOffset;
+		if (follow)
+		{
+			CurrentCenter = AircraftPosition + MapPanOffset;
+		}
+		else
+		{
+			if (val.sqrMagnitude > 0.5f)
+			{
+				_freeCenter -= val;
+			}
+			CurrentCenter = _freeCenter + MapPanOffset;
+		}
 		CurrentHeading = GetAircraftHeading();
 		float num2 = (DebugSeaLevelLocal = GetFloatingOriginSeaLevelOrZero());
 		float num3 = Mathf.Max(10000f, Plugin.CfgRangeM.Value * 2f);
@@ -2006,8 +2058,11 @@ public class MinimapRenderer : MonoBehaviour
 				wp.Altitude = point.elevation;
 				wp.GlideAngleDeg = point.glideAngle;
 				wp.GlideLengthM = point.glideLength;
-				wp.HasDir = point.hasDir;
-				wp.DirPos = new Vector3(point.dirX - offset.x, point.elevation, point.dirZ - offset.z);
+				if (!wp.DirRouteOwned)
+				{
+					wp.HasDir = point.hasDir;
+					wp.DirPos = new Vector3(point.dirX - offset.x, point.elevation, point.dirZ - offset.z);
+				}
 				wp.Label = (string.IsNullOrEmpty(point.name) ? (point.parent + " RWY" + point.designator) : point.name);
 			}
 			wp.WorldPos = new Vector3(point.x - offset.x, wp.Altitude, point.z - offset.z);
